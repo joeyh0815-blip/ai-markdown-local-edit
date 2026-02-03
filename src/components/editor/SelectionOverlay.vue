@@ -36,6 +36,11 @@
 import { ref, reactive, onMounted, onUnmounted } from 'vue';
 import { useEditorStore } from '@/stores/editor';
 import { useLLMRequest } from '@/composables/useLLMRequest';
+import type { Editor } from '@tiptap/core';
+
+const props = defineProps<{
+  editor: Editor | null;
+}>();
 
 const editorStore = useEditorStore();
 const { submitEditRequest } = useLLMRequest();
@@ -50,6 +55,7 @@ const selectionBox = reactive({
 
 const closeSelectionBox = () => {
   editorStore.setSelectionBoxPosition({ visible: false });
+  console.log('关闭选区输入框');
   instruction.value = '';
 };
 
@@ -58,73 +64,167 @@ const submitRequest = async () => {
     return;
   }
 
-  await submitEditRequest(instruction.value);
+  // 将 TipTap 编辑器实例传递给 submitEditRequest
+  await submitEditRequest(instruction.value, props.editor);
   closeSelectionBox();
 };
 
-const handleSelection = () => {
-  const selection = window.getSelection();
-  if (!selection || selection.isCollapsed) {
-    editorStore.setHighlight(null);
-    editorStore.setSelectionBoxPosition({ visible: false });
-    return;
+const handleSelection = (e: MouseEvent) => {
+  // 检查点击目标是否在输入框内
+  if (e.target && typeof (e.target as HTMLElement).closest === 'function') {
+    const target = e.target as HTMLElement;
+    if (target.closest('.selection-box')) {
+      // 如果点击在输入框内，不执行任何逻辑
+      return;
+    }
   }
 
-  const range = selection.getRangeAt(0);
-  const rect = range.getBoundingClientRect();
-  const editorRect = document.querySelector('.markdown-editor')?.getBoundingClientRect();
+  // 首先检查是否有TipTap编辑器实例
+  if (props.editor) {
+    const selection = props.editor.state.selection;
+    const isCollapsed = selection.from === selection.to;
 
-  if (editorRect) {
-    selectionBox.top = rect.top - editorRect.top;
-    selectionBox.left = rect.left - editorRect.left;
-    selectionBox.width = rect.width;
-    selectionBox.height = rect.height;
+    if (isCollapsed) {
+      editorStore.setHighlight(null);
+      editorStore.setSelectionBoxPosition({ visible: false });
+      console.log('选区为空，关闭输入框');
+      return;
+    }
 
-    // 设置选区输入框位置
-    editorStore.setSelectionBoxPosition({
-      top: rect.bottom - editorRect.top + 10,
-      left: rect.left - editorRect.left,
-      visible: true,
-    });
+    // 使用TipTap的API获取选区信息
+    const selectedText = props.editor.state.doc.textBetween(
+      selection.from,
+      selection.to,
+      ' '
+    );
+    // 获取选区在文档中的位置（TipTap文档的下标位置）
+    const startIndex = selection.from;
+    const endIndex = selection.to;
 
-    // 获取选中的文本和相关信息
-    const selectedText = selection.toString();
-    // 这里需要实现获取markdownBlock和blockId的逻辑
-    const markdownBlock = selectedText;
-    const blockId = `block-${Date.now()}`;
+    // 获取选区的DOM信息
+    const range = window.getSelection()?.getRangeAt(0);
+    if (range) {
+      const rect = range.getBoundingClientRect();
+      const editorRect = document.querySelector('.markdown-editor')?.getBoundingClientRect();
 
-    editorStore.setHighlight({
-      selectedText,
-      markdownBlock,
-      blockId,
-      fullMarkdown: editorStore.fullMarkdown,
-      startIndex: 0,
-      endIndex: selectedText.length,
-    });
+      if (editorRect) {
+        selectionBox.top = rect.top - editorRect.top;
+        selectionBox.left = rect.left - editorRect.left;
+        selectionBox.width = rect.width;
+        selectionBox.height = rect.height;
+
+        // 设置选区输入框位置
+        editorStore.setSelectionBoxPosition({
+          top: rect.bottom - editorRect.top + 10,
+          left: rect.left - editorRect.left,
+          visible: true,
+        });
+
+        // 这里需要实现获取markdownBlock和blockId的逻辑
+        const markdownBlock = selectedText;
+        const blockId = `block-${Date.now()}`;
+
+        editorStore.setHighlight({
+          selectedText,
+          markdownBlock,
+          blockId,
+          fullMarkdown: editorStore.fullMarkdown,
+          startIndex,
+          endIndex,
+        });
+      }
+    }
+  } else {
+    // 降级方案：如果没有TipTap编辑器实例，使用原始的Selection API
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) {
+      editorStore.setHighlight(null);
+      editorStore.setSelectionBoxPosition({ visible: false });
+      console.log('选区为空，关闭输入框', selection, selection?.isCollapsed);
+      return;
+    }
+
+    const range = selection.getRangeAt(0);
+    const rect = range.getBoundingClientRect();
+    const editorRect = document.querySelector('.markdown-editor')?.getBoundingClientRect();
+
+    if (editorRect) {
+      selectionBox.top = rect.top - editorRect.top;
+      selectionBox.left = rect.left - editorRect.left;
+      selectionBox.width = rect.width;
+      selectionBox.height = rect.height;
+
+      // 设置选区输入框位置
+      editorStore.setSelectionBoxPosition({
+        top: rect.bottom - editorRect.top + 10,
+        left: rect.left - editorRect.left,
+        visible: true,
+      });
+
+      // 获取选中的文本和相关信息
+      const selectedText = selection.toString();
+      // 这里需要实现获取markdownBlock和blockId的逻辑
+      const markdownBlock = selectedText;
+      const blockId = `block-${Date.now()}`;
+
+      // 计算选中文本在完整Markdown中的起始和结束下标
+      let startIndex = -1;
+      let endIndex = -1;
+
+      if (selectedText) {
+        const fullMarkdown = editorStore.fullMarkdown;
+        let tempStartIndex = fullMarkdown.indexOf(selectedText);
+
+        if (tempStartIndex !== -1) {
+          startIndex = tempStartIndex;
+          endIndex = startIndex + selectedText.length;
+        }
+      }
+
+      editorStore.setHighlight({
+        selectedText,
+        markdownBlock,
+        blockId,
+        fullMarkdown: editorStore.fullMarkdown,
+        startIndex,
+        endIndex,
+      });
+    }
+  }
+};
+
+// 点击事件处理函数
+const handleClick = (e: MouseEvent) => {
+  if (e.target && typeof (e.target as HTMLElement).closest === 'function') {
+    const target = e.target as HTMLElement;
+    // 检查点击目标是否在弹窗内或编辑器内
+    const isInSelectionBox = target.closest('.selection-box');
+    const isInMarkdownEditor = target.closest('.markdown-editor');
+
+    // 只有当点击目标不在弹窗内且不在编辑器内时，才关闭弹窗
+    if (!isInSelectionBox && !isInMarkdownEditor) {
+      closeSelectionBox();
+    }
+  }
+};
+
+// 键盘事件处理函数
+const handleKeyDown = (e: KeyboardEvent) => {
+  if (e.key === 'Escape') {
+    closeSelectionBox();
   }
 };
 
 onMounted(() => {
   document.addEventListener('mouseup', handleSelection);
-  document.addEventListener('click', (e) => {
-    if (e.target && typeof (e.target as HTMLElement).closest === 'function') {
-      const target = e.target as HTMLElement;
-      if (!target.closest('.selection-box') && !target.closest('.markdown-editor')) {
-        closeSelectionBox();
-      }
-    }
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      closeSelectionBox();
-    }
-  });
+  document.addEventListener('click', handleClick);
+  document.addEventListener('keydown', handleKeyDown);
 });
 
 onUnmounted(() => {
   document.removeEventListener('mouseup', handleSelection);
-  document.removeEventListener('click', () => { });
-  document.removeEventListener('keydown', () => { });
+  document.removeEventListener('click', handleClick);
+  document.removeEventListener('keydown', handleKeyDown);
 });
 </script>
 

@@ -68,6 +68,21 @@ export const useEditorStore = defineStore("editor", {
     },
 
     /**
+     * 替换文档内容的指定部分
+     */
+    replaceContent(startIndex: number, endIndex: number, newContent: string) {
+      // 这里需要实现替换逻辑
+      // 注意：实际项目中，这里应该通过编辑器实例来进行替换
+      // 暂时使用字符串操作作为降级方案
+      if (startIndex !== -1 && endIndex !== -1) {
+        this.fullMarkdown = 
+          this.fullMarkdown.substring(0, startIndex) +
+          newContent +
+          this.fullMarkdown.substring(endIndex);
+      }
+    },
+
+    /**
      * 设置选区信息
      */
     setHighlight(highlight: TextHighlight | null) {

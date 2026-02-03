@@ -3,7 +3,7 @@
         <div class="editor-content" ref="editorContainer">
             <editor-content v-if="editor" :editor="editor" />
         </div>
-        <SelectionOverlay />
+        <SelectionOverlay v-if="editor" :editor="editor" />
     </div>
 </template>
 
@@ -36,8 +36,53 @@ const editor = useEditor({
         },
     },
     onUpdate: ({ editor }) => {
+        // 同步编辑器内容到 store
         editorStore.setContent(editor.getHTML());
+        // 同时更新 fullMarkdown
+        // 注意：这里需要根据实际情况转换 HTML 为 Markdown
+        // 暂时使用 HTML 作为 fullMarkdown
+        editorStore.fullMarkdown = editor.getHTML();
     },
+});
+
+// 提供一个方法来更新编辑器内容
+const updateEditorContent = (content: string) => {
+    if (editor.value) {
+        try {
+            // 使用单独的命令调用，避免链式调用问题
+            editor.value.commands.setContent(content);
+            editor.value.commands.focus();
+        } catch (error) {
+            console.error('使用 TipTap API 更新内容失败:', error);
+        }
+    }
+};
+
+// 提供一个方法来替换编辑器中的内容
+const replaceEditorContent = (startIndex: number, endIndex: number, newContent: string) => {
+    if (editor.value) {
+        try {
+            // 使用 TipTap 的 API 进行精确替换
+            // 使用 insertContentAt 的范围参数形式（推荐）
+            editor.value.commands.insertContentAt(
+                { from: startIndex, to: endIndex },
+                newContent
+            );
+
+            // 执行聚焦操作
+            editor.value.commands.focus();
+        } catch (error) {
+            console.error('使用 TipTap API 替换失败:', error);
+            // 这里可以添加降级方案
+        }
+    }
+};
+
+// 暴露方法给父组件
+defineExpose({
+    editor,
+    updateEditorContent,
+    replaceEditorContent,
 });
 
 onUnmounted(() => {
